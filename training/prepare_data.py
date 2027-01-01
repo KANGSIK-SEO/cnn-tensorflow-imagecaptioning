@@ -1,16 +1,27 @@
-"""학습 데이터 만들기 — 미술관 퍼블릭 도메인(CC0) 그림을 내려받고, 작가 라벨과 한국어 캡션(정답 문장)을 붙인다.
+"""학습 데이터 만들기 — 그림을 내려받고 작가 라벨과 캡션을 붙인다.
 
-원본: AITOOLLEARN-7-1 저장소의 data/art.db (MET·시카고 미술관·클리블랜드 미술관 CC0 작품 메타데이터)
+미술관 퍼블릭 도메인(CC0) 그림에 작가 라벨과 한국어 캡션(정답 문장)을 붙인다.
+
+원본: AITOOLLEARN-7-1 저장소의 data/art.db
+      (MET·시카고 미술관·클리블랜드 미술관 CC0 작품 메타데이터)
 결과:
-  training/data/images/<id>.jpg   — 긴 변 256px로 줄인 그림
-  training/data/views/<id>_<k>.jpg — 224×224 학습용 보기 4개 (전체·좌우 반전·잘라 보기 2개)
-  training/data/metadata.json     — id, 작가 라벨(15명 안이면), 캡션 토큰, 원본 링크
-  public/thumbs/<id>.webp          — 앱 결과 화면용 160px 썸네일 (앱이 직접 갖고 있어 인터넷 없이도 보인다)
+  training/data/images/<id>.jpg
+      긴 변 256px로 줄인 그림
+  training/data/views/<id>_<k>.jpg
+      224×224 학습용 보기 4개 (전체·좌우 반전·잘라 보기 2개)
+  training/data/metadata.json
+      id, 작가 라벨(15명 안이면), 캡션 토큰, 원본 링크
+  public/thumbs/<id>.webp
+      앱 결과 화면용 160px 썸네일
+      (앱이 직접 갖고 있어 인터넷 없이도 보인다)
 
-캡션은 사람이 쓴 문장이 아니라 미술관 메타데이터(시대·문화권·기법·주제)에서 규칙으로 만든 토큰열이다.
+캡션은 사람이 쓴 문장이 아니라 미술관 메타데이터(시대·문화권·기법·주제)에서
+규칙으로 만든 토큰열이다.
 모델은 그림만 보고 이 토큰열을 맞히도록 배운다 (image captioning).
 
-사용: python training/prepare_data.py --art-db ../AITOOLLEARN-7-1/data/art.db --captions 3000
+사용:
+  python training/prepare_data.py \
+      --art-db ../AITOOLLEARN-7-1/data/art.db --captions 3000
 """
 
 import argparse
@@ -33,13 +44,18 @@ THUMBS = ROOT.parent / "public" / "thumbs"
 MAX_SIDE = 256
 VIEW_SIZE = 224  # MobileNetV2 입력 크기
 UA = "cnn-tensorflow-imagecaptioning/1.0 (research; public-domain images)"
-# 시카고 미술관 IIIF는 AIC-User-Agent 헤더가 없으면 403을 준다 (누가 쓰는지 밝히라는 규칙)
+# 시카고 미술관 IIIF는 AIC-User-Agent 헤더가 없으면 403을 준다
+# (누가 쓰는지 밝히라는 규칙)
 HEADERS = {
     "User-Agent": UA,
-    "AIC-User-Agent": "cnn-tensorflow-imagecaptioning (https://github.com/KANGSIK-SEO/cnn-tensorflow-imagecaptioning)",
+    "AIC-User-Agent": (
+        "cnn-tensorflow-imagecaptioning "
+        "(https://github.com/KANGSIK-SEO/cnn-tensorflow-imagecaptioning)"
+    ),
 }
 
-# CNN 작가 판별에 쓰는 15명 — art.db에서 유화가 25점 이상인 작가 중 화풍이 다양하게 골랐다
+# CNN 작가 판별에 쓰는 15명
+# art.db에서 유화가 25점 이상인 작가 중 화풍이 다양하게 골랐다
 ARTISTS = [
     "Claude Monet",
     "Vincent van Gogh",
@@ -130,6 +146,7 @@ MAX_SUBJECTS = 3
 
 
 def tradition(origin: str, department: str, subjects: str) -> str:
+    """출처·부서·주제 글에서 문화권 토큰을 고른다. 모르면 "기타"."""
     text = f"{origin} {department} {subjects}".lower()
     for key, ko in (
         ("korea", "한국"),
@@ -145,7 +162,8 @@ def tradition(origin: str, department: str, subjects: str) -> str:
     ):
         if key in text:
             return ko
-    # 유럽은 나라까지 나눈다 — "르네상스 이탈리아 그림을 18세기 유럽이라 부르는" 식의 뭉뚱그림을 줄인다 (2026-10-11 피드백)
+    # 유럽은 나라까지 나눈다 — "르네상스 이탈리아 그림을 18세기 유럽이라
+    # 부르는" 식의 뭉뚱그림을 줄인다 (2026-10-11 피드백)
     for keys, ko in (
         (
             (
@@ -193,6 +211,7 @@ def tradition(origin: str, department: str, subjects: str) -> str:
 
 
 def technique(medium: str) -> str:
+    """재료 설명에서 기법 토큰을 고른다. 모르면 "회화"."""
     m = (medium or "").lower()
     if "oil" in m:
         return "유화"
@@ -212,6 +231,10 @@ def technique(medium: str) -> str:
 
 
 def century(year) -> str | None:
+    """연도를 "19세기" 같은 토큰으로 바꾼다.
+
+    연도가 없거나 숫자가 아니거나 1000~2000년 밖이면 None.
+    """
     if year is None:
         return None
     try:
@@ -224,6 +247,7 @@ def century(year) -> str | None:
 
 
 def caption_tokens(row: dict) -> list[str]:
+    """작품 정보로 캡션 토큰(시대·문화권·기법·주제)을 만든다."""
     tokens = []
     c = century(row["year_start"])
     if c:
@@ -248,6 +272,10 @@ def caption_tokens(row: dict) -> list[str]:
 
 
 def download(row: dict) -> bool:
+    """그림을 내려받아 줄여 저장하고, 성공했는지 돌려준다.
+
+    이미 받은 파일이 있으면 다시 받지 않는다.
+    """
     path = IMAGES / f"{row['id']}.jpg"
     if path.exists():
         return True
@@ -265,7 +293,11 @@ def download(row: dict) -> bool:
 
 
 def make_views(item_id: int, seed: int) -> None:
-    """학습용 보기 4개: 0=전체(정사각형으로 늘림, 앱과 같은 방식), 1=좌우 반전, 2·3=무작위로 60~85% 잘라 보기."""
+    """학습용 보기 4개와 앱용 썸네일을 만든다. 이미 있으면 건너뛴다.
+
+    0=전체(정사각형으로 늘림, 앱과 같은 방식), 1=좌우 반전,
+    2·3=무작위로 60~85% 잘라 보기.
+    """
     if (VIEWS / f"{item_id}_3.jpg").exists() and (
         THUMBS / f"{item_id}.webp"
     ).exists():
@@ -291,7 +323,22 @@ def make_views(item_id: int, seed: int) -> None:
     thumb.save(THUMBS / f"{item_id}.webp", "WEBP", quality=70)
 
 
+def _fetch_paintings(
+    conn: sqlite3.Connection, artist_condition: str
+) -> list[dict]:
+    """15명 작가의 그림("IN") 또는 그 밖의 그림("NOT IN")을 조회한다."""
+    marks = ",".join("?" * len(ARTISTS))
+    query = (
+        "SELECT * FROM artworks "
+        "WHERE image_url != '' AND is_public_domain = 1 "
+        "AND (classification LIKE '%paint%' OR medium LIKE '%oil%') "
+        f"AND artist {artist_condition} ({marks})"
+    )
+    return [dict(r) for r in conn.execute(query, ARTISTS)]
+
+
 def main() -> None:
+    """art.db에서 그림을 골라 내려받고 학습 데이터를 만든다."""
     ap = argparse.ArgumentParser()
     ap.add_argument("--art-db", required=True)
     ap.add_argument(
@@ -303,31 +350,18 @@ def main() -> None:
     ap.add_argument(
         "--old-masters",
         action="store_true",
-        help="1300~1699년 유럽 회화를 모두 더한다 (르네상스·매너리즘·바로크 — 캡션 시대 판정과 소장품 대조 보강)",
+        help=(
+            "1300~1699년 유럽 회화를 모두 더한다 (르네상스·매너리즘·바로크 — "
+            "캡션 시대 판정과 소장품 대조 보강)"
+        ),
     )
     ap.add_argument("--seed", type=int, default=7)
     args = ap.parse_args()
 
     conn = sqlite3.connect(args.art_db)
     conn.row_factory = sqlite3.Row
-    painting = (
-        "image_url != '' AND is_public_domain = 1 "
-        "AND (classification LIKE '%paint%' OR medium LIKE '%oil%')"
-    )
-    artist_rows = [
-        dict(r)
-        for r in conn.execute(
-            f"SELECT * FROM artworks WHERE {painting} AND artist IN ({','.join('?' * len(ARTISTS))})",
-            ARTISTS,
-        )
-    ]
-    others = [
-        dict(r)
-        for r in conn.execute(
-            f"SELECT * FROM artworks WHERE {painting} AND artist NOT IN ({','.join('?' * len(ARTISTS))})",
-            ARTISTS,
-        )
-    ]
+    artist_rows = _fetch_paintings(conn, "IN")
+    others = _fetch_paintings(conn, "NOT IN")
     random.Random(args.seed).shuffle(others)
     rows = artist_rows + others[: args.captions]
     if args.old_masters:

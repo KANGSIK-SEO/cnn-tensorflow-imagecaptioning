@@ -3,4 +3,6 @@
 try {
   const t = localStorage.getItem("av-theme");
   if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
-} catch (_) { /* 비공개 창 등 저장소를 못 쓰면 시스템 설정을 따른다 */ }
+} catch {
+  /* 비공개 창 등 저장소를 못 쓰면 시스템 설정을 따른다 */
+}
